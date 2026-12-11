@@ -6,7 +6,6 @@ import {
   registerAccount,
   requestPasswordReset,
   resetPassword,
-  sendRegistrationOtp,
 } from "../services/authService.js";
 import { getAuthPageUrl, getReturnTo } from "../utils/authRoutes.js";
 
@@ -24,24 +23,12 @@ export default function AuthPage({ mode }) {
   const [passwordConfirmation, setPasswordConfirmation] = useState("");
   const [captchaAnswer, setCaptchaAnswer] = useState("");
   const [captchaQuestion, setCaptchaQuestion] = useState("");
-  const [otp, setOtp] = useState("");
-  const [otpSent, setOtpSent] = useState(false);
-  const [sendingOtp, setSendingOtp] = useState(false);
-  const [resendSeconds, setResendSeconds] = useState(0);
   const [csrfToken, setCsrfToken] = useState("");
   const [loadingCsrf, setLoadingCsrf] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [completed, setCompleted] = useState(false);
-
-  useEffect(() => {
-    if (resendSeconds <= 0) return undefined;
-    const timer = window.setInterval(() => {
-      setResendSeconds((current) => (current <= 1 ? 0 : current - 1));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [resendSeconds]);
 
   async function refreshCaptcha() {
     const challenge = await getCaptchaChallenge();
@@ -72,46 +59,6 @@ export default function AuthPage({ mode }) {
     };
   }, [isRegister]);
 
-  function validateRegistrationOtpInputs() {
-    if (!email.trim() || !email.includes("@")) {
-      return "Enter a valid email address before requesting an OTP.";
-    }
-    if (!captchaAnswer.trim()) {
-      return "Solve the CAPTCHA challenge before requesting an OTP.";
-    }
-    return "";
-  }
-
-  async function handleSendOtp() {
-    const validationError = validateRegistrationOtpInputs();
-    if (validationError) {
-      setError(validationError);
-      return;
-    }
-
-    setSendingOtp(true);
-    setError("");
-    setMessage("");
-    try {
-      const result = await sendRegistrationOtp(
-        email.trim(),
-        phoneNumber.trim(),
-        captchaAnswer.trim(),
-        csrfToken,
-      );
-      setOtpSent(true);
-      setOtp("");
-      setResendSeconds(Number(result.resendCooldownSeconds) || 60);
-      setMessage(result.message || "Verification OTP sent. Please check your inbox or server log.");
-      await refreshCaptcha().catch(() => {});
-    } catch (requestError) {
-      setError(requestError.message);
-      await refreshCaptcha().catch(() => {});
-    } finally {
-      setSendingOtp(false);
-    }
-  }
-
   async function submit(event) {
     event.preventDefault();
     setSubmitting(true);
@@ -120,11 +67,6 @@ export default function AuthPage({ mode }) {
 
     try {
       if (isRegister) {
-        if (!otpSent) {
-          setSubmitting(false);
-          await handleSendOtp();
-          return;
-        }
         if (!/^\+?[0-9][0-9 ().-]{6,29}$/.test(phoneNumber.trim())) {
           setError("Enter a valid phone number.");
           return;
@@ -133,17 +75,12 @@ export default function AuthPage({ mode }) {
           setError("Password must be at least 8 characters.");
           return;
         }
-        if (!/^[0-9]{6}$/.test(otp.trim())) {
-          setError("Enter the 6-digit verification OTP sent to you.");
-          return;
-        }
         await registerAccount(
           email.trim(),
           phoneNumber.trim(),
           password,
           captchaAnswer,
           csrfToken,
-          otp.trim(),
         );
         window.location.assign(returnTo);
       } else if (isLogin) {
@@ -166,7 +103,7 @@ export default function AuthPage({ mode }) {
       }
     } catch (requestError) {
       setError(requestError.message);
-      if (isRegister && !otpSent) {
+      if (isRegister) {
         try {
           await refreshCaptcha();
         } catch (captchaError) {
@@ -216,33 +153,15 @@ export default function AuthPage({ mode }) {
             {(isLogin || isRegister || isForgotPassword) && (
               <label>
                 <span>Email address</span>
-                <div className="auth-form__phone-row">
-                  <input
-                    type="email"
-                    name="email"
-                    autoComplete="email"
-                    value={email}
-                    onChange={(event) => setEmail(event.target.value)}
-                    maxLength={254}
-                    required
-                  />
-                  {isRegister && (
-                    <button
-                      className="button button--secondary auth-form__send-otp"
-                      type="button"
-                      onClick={handleSendOtp}
-                      disabled={loadingCsrf || sendingOtp || submitting || !csrfToken || resendSeconds > 0}
-                    >
-                      {sendingOtp
-                        ? "Sending…"
-                        : resendSeconds > 0
-                          ? `Wait ${resendSeconds}s`
-                          : otpSent
-                            ? "Resend OTP"
-                            : "Send OTP"}
-                    </button>
-                  )}
-                </div>
+                <input
+                  type="email"
+                  name="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  maxLength={254}
+                  required
+                />
               </label>
             )}
             {isRegister && (
@@ -319,38 +238,9 @@ export default function AuthPage({ mode }) {
                     value={captchaAnswer}
                     onChange={(event) => setCaptchaAnswer(event.target.value)}
                     maxLength={20}
-                    required={!otpSent}
+                    required
                   />
                 </label>
-                {otpSent && (
-                  <div className="otp-verification-box">
-                    <label>
-                      <span>Enter 6-digit OTP</span>
-                      <input
-                        type="text"
-                        name="otp"
-                        inputMode="numeric"
-                        autoComplete="one-time-code"
-                        placeholder="6-digit code"
-                        value={otp}
-                        onChange={(event) => setOtp(event.target.value)}
-                        maxLength={6}
-                        pattern="^[0-9]{6}$"
-                        required
-                      />
-                    </label>
-                    <div className="otp-verification-box__actions">
-                      <button
-                        className="text-button"
-                        type="button"
-                        onClick={handleSendOtp}
-                        disabled={sendingOtp || resendSeconds > 0}
-                      >
-                        {resendSeconds > 0 ? `Resend OTP in ${resendSeconds}s` : "Resend OTP"}
-                      </button>
-                    </div>
-                  </div>
-                )}
               </>
             )}
             {isResetPassword && (
@@ -376,16 +266,14 @@ export default function AuthPage({ mode }) {
             <button
               className="button button--primary auth-form__submit"
               type="submit"
-              disabled={loadingCsrf || submitting || sendingOtp || !csrfToken || (isRegister && !otpSent && !captchaQuestion)}
+              disabled={loadingCsrf || submitting || !csrfToken || (isRegister && !captchaQuestion)}
             >
               {loadingCsrf
                 ? "Preparing secure form…"
                 : submitting
                   ? "Please wait…"
                   : isRegister
-                    ? otpSent
-                      ? "Verify & Register"
-                      : "Send OTP & Register"
+                    ? "Create account"
                     : isForgotPassword
                       ? "Send reset instructions"
                       : isResetPassword
