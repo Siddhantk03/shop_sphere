@@ -63,7 +63,7 @@ public class SecurityCorsConfig {
 						.accessDeniedHandler(accessDeniedHandler))
 				.authorizeHttpRequests(authorize -> authorize
 						
-						.requestMatchers("/api/admin/**").access(adminAuthorizationManager)
+						.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll() .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll() .requestMatchers(HttpMethod.HEAD, "/actuator/health").permitAll() .requestMatchers("/api/admin/**").access(adminAuthorizationManager)
 						.requestMatchers(
 								HttpMethod.GET,
 								"/api/products",
